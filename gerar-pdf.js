@@ -50,7 +50,17 @@ const A = 841.89;
 const MARGEM = 36;
 const RODAPE = 46;
 
-export function gerarPdf(rel) {
+// Largura e altura de um JPEG, lidas do próprio arquivo.
+function medidasJpeg(b) {
+  for (let i = 2; i + 8 < b.length && b[i] === 0xff; i += 2 + b[i + 2] * 256 + b[i + 3])
+    if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) return { h: b[i + 5] * 256 + b[i + 6], w: b[i + 7] * 256 + b[i + 8] };
+  return null;
+}
+const LOGO_L = 160;
+
+// logo: bytes de um JPEG colorido; sem ela, o PDF sai só com os textos.
+export function gerarPdf(rel, logo) {
+  const medidas = logo && medidasJpeg(logo);
   const paginas = [];
   let ops;
   let y;
@@ -81,6 +91,10 @@ export function gerarPdf(rel) {
       y -= 20;
     };
     novaPagina();
+    if (medidas) {
+      const h = (LOGO_L * medidas.h) / medidas.w;
+      ops.push(`q ${LOGO_L} 0 0 ${h.toFixed(2)} ${(L - MARGEM - LOGO_L).toFixed(2)} ${(y - h + 4).toFixed(2)} cm /Logo Do Q`);
+    }
     texto(rel.titulo, MARGEM, y - 14, 16, COR.azul, true);
     y -= 32;
     if (secao.nome) {
@@ -130,10 +144,15 @@ export function gerarPdf(rel) {
   paginas.forEach((p, i) => {
     const conteudo = p.join('\n');
     objetos.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${L} ${A}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${L} ${A}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${medidas ? ` /XObject << /Logo ${5 + paginas.length * 2} 0 R >>` : ''} >> /Contents ${6 + i * 2} 0 R >>`,
       `<< /Length ${conteudo.length} >>\nstream\n${conteudo}\nendstream`
     );
   });
+  if (medidas) {
+    let bytes = '';
+    for (const b of logo) bytes += String.fromCharCode(b);
+    objetos.push(`<< /Type /XObject /Subtype /Image /Width ${medidas.w} /Height ${medidas.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${logo.length} >>\nstream\n${bytes}\nendstream`);
+  }
   let pdf = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';
   let indices = '';
   objetos.forEach((o, i) => {

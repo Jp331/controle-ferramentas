@@ -302,11 +302,14 @@ function baixar(conteudo, tipo, nome) {
 }
 const hoje = () => new Date().toLocaleDateString('sv-SE');
 
+// Se a logo não carregar, o relatório sai sem ela.
+const lerLogo = () => fetch('logo.jpg').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null);
+
 async function baixarRelatorio({ relatorio, formato, reboque }) {
   await carregar(); // sempre com os números mais recentes
   const rel = montarRelatorio(relatorio, estado.ferramentas, estado.reboques, reboque || '');
   const nome = `ferramentas-${relatorio}${reboque ? '-' + reboque : ''}-${hoje()}.${formato}`;
-  if (formato === 'pdf') baixar(gerarPdf(rel), 'application/pdf', nome);
+  if (formato === 'pdf') baixar(gerarPdf(rel, await lerLogo()), 'application/pdf', nome);
   else baixar(gerarExcel(rel), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', nome);
 }
 
