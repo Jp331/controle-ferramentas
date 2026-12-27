@@ -31,7 +31,7 @@ button, .botao { cursor: pointer; }
 .topo { position: sticky; top: 0; z-index: 5; background: var(--azul); color: #fff; }
 .topo-in { max-width: 1180px; margin: auto; padding: 0 20px; display: flex; align-items: center; gap: 24px; min-height: 60px; }
 .marca { display: flex; align-items: center; gap: 10px; font-weight: 700; color: #fff; text-decoration: none; white-space: nowrap; }
-.marca img { width: 32px; height: 32px; border: 1px solid #ffffff55; border-radius: 8px; }
+.marca img { display: block; box-sizing: content-box; width: auto; height: 38px; padding: 4px 8px; background: #fff; border-radius: 8px; }
 .menu { display: flex; gap: 4px; margin-left: auto; }
 .menu a { position: relative; color: #dfe8f3; text-decoration: none; padding: 9px 13px; border-radius: 9px; display: flex; align-items: center; gap: 7px; }
 .menu a:hover { background: #ffffff1c; }
@@ -144,7 +144,7 @@ details .dentro { display: grid; gap: 14px; padding-bottom: 6px; }
 /* Entrada */
 .entrada { min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: var(--azul); }
 .entrada .form { background: var(--papel); border-radius: 16px; width: min(430px, 100%); }
-.entrada img { width: 56px; height: 56px; }
+.entrada img { width: 100%; height: auto; }
 
 #aviso { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 20; max-width: calc(100vw - 32px); }
 #aviso div { background: #10241a; color: #fff; padding: 13px 20px; border-radius: 10px; font-weight: 600; box-shadow: 0 8px 30px #0005; }

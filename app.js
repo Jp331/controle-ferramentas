@@ -84,7 +84,7 @@ addEventListener('online', procurarMudancas);
 // ---------- Entrada ----------
 function telaEntrada(html, enviar) {
   $('#ficha').close();
-  $('#app').innerHTML = `<div class="entrada"><form class="form"><img src="icone.svg" alt=""><h1>Controle de Ferramentas</h1>${html}<p class="erro-form" role="alert"></p></form></div>`;
+  $('#app').innerHTML = `<div class="entrada"><form class="form"><img src="logo.jpg" alt="Zé de Hercílio Auto Reboque" width="1155" height="262"><h1>Controle de Ferramentas</h1>${html}<p class="erro-form" role="alert"></p></form></div>`;
   const form = $('.entrada form');
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -351,7 +351,7 @@ function desenhar() {
   const foco = document.activeElement;
   const campo = foco?.id && foco.type === 'search' ? { id: foco.id, valor: foco.value, a: foco.selectionStart, b: foco.selectionEnd } : null;
   $('#app').innerHTML = `
-  <header class="topo"><div class="topo-in"><a class="marca" href="#/painel"><img src="icone.svg" alt="">Controle de Ferramentas</a>
+  <header class="topo"><div class="topo-in"><a class="marca" href="#/painel"><img src="logo.jpg" alt="Zé de Hercílio Auto Reboque, ir para o painel" width="1155" height="262"></a>
     <nav class="menu" aria-label="Principal">${MENU.map(([k, nome, d]) => `<a href="#/${k}" class="${k === tela ? 'ativo' : ''}" ${k === tela ? 'aria-current="page"' : ''}>${icone(d)}${nome}${k === 'compras' && comprar ? `<span class="conta num" aria-label="${comprar} itens">${comprar}</span>` : ''}</a>`).join('')}</nav></div></header>
   <main>${estado.conectado ? '' : '<p class="faixa erro">Sem conexão. Tentando de novo… As quantidades abaixo podem estar desatualizadas.</p>'}
   ${conteudo}</main>`;
