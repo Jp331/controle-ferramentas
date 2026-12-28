@@ -53,13 +53,87 @@ function avisar(texto, erro) {
 }
 
 async function carregar() {
-  Object.assign(estado, await pedir(banco.dados));
+  let dados;
+  let antes;
+  do {
+    antes = salvos;
+    dados = await pedir(banco.dados);
+  } while (antes !== salvos); // algo foi salvo durante a leitura: lê de novo
+  Object.assign(estado, dados);
+  for (const [id, p] of pendentes) {
+    const f = estado.ferramentas.find((x) => x.id === id);
+    if (f) mudarDisponivel(f, p.valor);
+  }
+}
+
+// ---------- Conferência pelos botões − e + da lista ----------
+// O número muda na hora; o banco recebe só o valor final, pouco depois do último toque.
+const pendentes = new Map();
+const mexidas = new Set(); // continuam na tela mesmo que saiam do filtro escolhido
+let salvos = 0;
+
+function mudarDisponivel(f, valor) {
+  f.disponivel = valor;
+  f.falta = valor === null ? null : Math.max(0, f.necessaria - valor);
+  f.situacao = valor === null ? 'conferir' : f.falta ? 'faltando' : 'completa';
+}
+
+function tocar(id, passo) {
+  const f = estado.ferramentas.find((x) => x.id === id);
+  if (!f) return;
+  let p = pendentes.get(id);
+  if (!p) pendentes.set(id, (p = { salva: { ...f }, valor: f.disponivel }));
+  p.valor = Math.min(9999, Math.max(0, (p.valor ?? 0) + passo));
+  mexidas.add(id);
+  mudarDisponivel(f, p.valor);
+  atualizarLinha(id);
+  clearTimeout(p.relogio);
+  p.relogio = setTimeout(() => salvarToques(id), 700);
+}
+
+function salvarToques(id) {
+  const p = pendentes.get(id);
+  clearTimeout(p.relogio);
+  return (p.salvando ??= (async () => {
+    let erro;
+    try {
+      while (p.valor !== p.salva.disponivel) {
+        p.salva = await pedir(() => banco.alterar(id, { versao: p.salva.versao, disponivel: p.valor }));
+        salvos++;
+      }
+    } catch (e) {
+      erro = e;
+      if (e.dados?.ferramenta) p.salva = e.dados.ferramenta;
+    }
+    clearTimeout(p.relogio);
+    pendentes.delete(id);
+    const i = estado.ferramentas.findIndex((x) => x.id === id);
+    if (i >= 0) estado.ferramentas[i] = p.salva;
+    atualizarLinha(id);
+    if (erro) avisar(`${p.salva.nome.trim()}: ${erro.message}`, true);
+  })());
+}
+const salvarTudo = () => Promise.all([...pendentes.keys()].map(salvarToques));
+
+// Troca só os números, sem refazer os botões, para não perder toques rápidos.
+function atualizarLinha(id) {
+  const linha = $(`[data-linha="${id}"]`);
+  if (!estado.usuario || !linha) return;
+  const novo = document.createElement('template');
+  novo.innerHTML = montarTela();
+  const nova = $(`[data-linha="${id}"]`, novo.content);
+  if (nova) {
+    linha.className = nova.className;
+    $('.disp b', linha).textContent = $('.disp b', nova).textContent;
+    for (const s of ['.falta', '.sit', '.obs']) $(s, linha).replaceWith($(s, nova));
+  }
+  for (const s of ['.menu', '.cab p', '.filtros', '#completar']) $(s).replaceWith($(s, novo.content));
 }
 
 // Procura mudanças feitas em outro aparelho: a cada 30 segundos e ao voltar para a tela.
 let conferindo = false;
 async function procurarMudancas() {
-  if (!estado.usuario || conferindo || document.hidden) return;
+  if (!estado.usuario || conferindo || document.hidden || pendentes.size) return;
   conferindo = true;
   try {
     const marca = await pedir(banco.marca);
@@ -78,7 +152,7 @@ async function procurarMudancas() {
   }
 }
 setInterval(procurarMudancas, 30_000);
-document.addEventListener('visibilitychange', procurarMudancas);
+document.addEventListener('visibilitychange', () => (document.hidden ? salvarTudo() : procurarMudancas()));
 addEventListener('online', procurarMudancas);
 
 // ---------- Entrada ----------
@@ -178,6 +252,7 @@ function telaPainel() {
     .join('')}</section>`;
 }
 
+const passoLista = (f) => `<div class="q disp"><small>Disponível</small><div class="mm"><button data-tocar="${f.id}" data-passo="-1" aria-label="Diminuir ${esc(f.nome)}">−</button><b aria-live="polite">${f.disponivel ?? '?'}</b><button data-tocar="${f.id}" data-passo="1" aria-label="Aumentar ${esc(f.nome)}">+</button></div></div>`;
 const qtd = (rotulo, v, classe = '') => `<div class="q ${classe}"><small>${rotulo}</small><b>${v ?? '–'}</b></div>`;
 
 function telaReboque(id) {
@@ -187,7 +262,7 @@ function telaReboque(id) {
   const t = resumir(todas);
   const alvo = simples(estado.busca);
   const achadas = todas.filter((f) => simples(f.nome).includes(alvo));
-  const lista = achadas.filter(FILTROS[estado.filtro][1]);
+  const lista = achadas.filter((f) => FILTROS[estado.filtro][1](f) || mexidas.has(f.id));
   return `
   <nav class="abas" aria-label="Reboques">${estado.reboques.map((x) => `<a href="#/reboque/${x.id}" class="${x.id === r.id ? 'ativo' : ''}" ${x.id === r.id ? 'aria-current="page"' : ''}>${esc(x.codigo)}</a>`).join('')}</nav>
   <div class="cab"><div><h1>Reboque ${esc(r.codigo)}</h1><p class="suave num">${t.itens} ferramentas, ${plural(t.necessarias, 'unidade necessária', 'unidades necessárias')}, ${t.disponiveis} disponíveis, ${t.faltantes} faltando</p></div>
@@ -200,14 +275,14 @@ function telaReboque(id) {
     <div class="lin titulo"><span>Ferramenta</span><span class="q">Necessária</span><span class="q">Disponível</span><span class="q">Falta</span><span>Situação</span><span>Observação</span><span></span></div>
     ${lista
       .map(
-        (f) => `<div class="lin s-${f.situacao}">
-      <div class="nome">${esc(f.nome)}</div>${qtd('Necessária', f.necessaria)}${qtd('Disponível', f.disponivel)}${qtd('Falta', f.falta, f.falta ? 'falta-sim' : '')}
+        (f) => `<div class="lin s-${f.situacao}" data-linha="${f.id}">
+      <div class="nome">${esc(f.nome)}</div>${qtd('Necessária', f.necessaria)}${passoLista(f)}${qtd('Falta', f.falta, f.falta ? 'falta falta-sim' : 'falta')}
       <div class="sit">${selo(f)}</div><div class="obs">${esc(f.observacao)}</div>
-      <div class="acao"><button class="botao" data-ficha="${f.id}" aria-label="Informar quantidade de ${esc(f.nome)}">Informar</button></div></div>`
+      <div class="acao"><button class="botao" data-ficha="${f.id}" aria-label="Detalhes de ${esc(f.nome)}">Detalhes</button></div></div>`
       )
       .join('') || '<p class="vazio">Nenhuma ferramenta encontrada com essa busca e esse filtro.</p>'}
   </section>
-  ${t.conferir ? `<div><button class="botao" data-acao="completar" data-reboque="${r.id}">Marcar ${t.conferir === 1 ? 'a 1 não conferida' : `as ${t.conferir} não conferidas`} como completas</button></div>` : ''}`;
+  <div id="completar">${t.conferir ? `<button class="botao" data-acao="completar" data-reboque="${r.id}">Marcar ${t.conferir === 1 ? 'a 1 não conferida' : `as ${t.conferir} não conferidas`} como completas</button>` : ''}</div>`;
 }
 
 function telaCompras() {
@@ -346,18 +421,22 @@ function rota() {
   return { tela: MENU.some((m) => m[0] === tela) ? tela : 'painel', id: Number(id) };
 }
 
-function desenhar() {
-  if (!estado.usuario) return;
+function montarTela() {
   const { tela, id } = rota();
   const comprar = estado.ferramentas.filter((f) => f.falta > 0).length;
   const conteudo = { painel: telaPainel, reboque: () => telaReboque(id || estado.ultimoReboque), compras: telaCompras, historico: telaHistorico, relatorios: telaRelatorios, ajustes: telaAjustes }[tela]();
-  const foco = document.activeElement;
-  const campo = foco?.id && foco.type === 'search' ? { id: foco.id, valor: foco.value, a: foco.selectionStart, b: foco.selectionEnd } : null;
-  $('#app').innerHTML = `
+  return `
   <header class="topo"><div class="topo-in"><a class="marca" href="#/painel"><img src="logo.jpg" alt="Zé de Hercílio Auto Reboque, ir para o painel" width="1155" height="262"></a>
     <nav class="menu" aria-label="Principal">${MENU.map(([k, nome, d]) => `<a href="#/${k}" class="${k === tela ? 'ativo' : ''}" ${k === tela ? 'aria-current="page"' : ''}>${icone(d)}${nome}${k === 'compras' && comprar ? `<span class="conta num" aria-label="${comprar} itens">${comprar}</span>` : ''}</a>`).join('')}</nav></div></header>
   <main>${estado.conectado ? '' : '<p class="faixa erro">Sem conexão. Tentando de novo… As quantidades abaixo podem estar desatualizadas.</p>'}
   ${conteudo}</main>`;
+}
+
+function desenhar() {
+  if (!estado.usuario) return;
+  const foco = document.activeElement;
+  const campo = foco?.id && foco.type === 'search' ? { id: foco.id, valor: foco.value, a: foco.selectionStart, b: foco.selectionEnd } : null;
+  $('#app').innerHTML = montarTela();
   if (campo) {
     const novo = document.getElementById(campo.id);
     if (novo) {
@@ -371,6 +450,8 @@ function desenhar() {
 function mudarTela() {
   if (!estado.usuario) return;
   $('#ficha').close();
+  mexidas.clear();
+  salvarTudo();
   const { tela } = rota();
   if (tela === 'historico') {
     hist.linhas = null;
@@ -564,9 +645,12 @@ let espera;
 $('#app').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.tocar) return tocar(Number(b.dataset.tocar), Number(b.dataset.passo));
+  if (pendentes.size && !b.dataset.filtro) await salvarTudo();
   if (b.dataset.ficha) fichaFerramenta(Number(b.dataset.ficha));
   else if (b.dataset.filtro) {
     estado.filtro = b.dataset.filtro;
+    mexidas.clear();
     desenhar();
     $(`[data-filtro=${estado.filtro}]`).focus({ preventScroll: true });
   } else if (b.dataset.relatorio || b.dataset.acao === 'backup') {
@@ -589,6 +673,7 @@ $('#app').addEventListener('click', async (e) => {
 $('#app').addEventListener('input', (e) => {
   if (e.target.id === 'busca') {
     estado.busca = e.target.value;
+    mexidas.clear();
     desenhar();
   } else if (e.target.closest('.opcoes')) {
     hist.busca = $('#busca-hist').value;

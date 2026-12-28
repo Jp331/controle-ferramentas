@@ -18,10 +18,12 @@ const falha = (mensagem, status, dados) => Object.assign(new Error(mensagem), { 
 async function chamar(caminho, corpo, acesso) {
   let r;
   try {
+    const texto = JSON.stringify(corpo);
     r = await fetch(SUPABASE_URL.replace(/\/+$/, '') + caminho, {
       method: 'POST',
       headers: { apikey: SUPABASE_CHAVE, 'Content-Type': 'application/json', ...(acesso && { Authorization: `Bearer ${acesso}` }) },
-      body: JSON.stringify(corpo),
+      body: texto,
+      keepalive: texto.length < 10_000, // termina de salvar mesmo se a página for fechada
     });
   } catch {
     throw falha(SEM_REDE, 0);
